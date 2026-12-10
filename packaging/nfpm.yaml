@@ -20,6 +20,10 @@ contents:
     dst: /usr/local/bin/hbdh
     file_info:
       mode: 0755
+  - src: __SIM_BINARY__
+    dst: /usr/local/bin/hbdh-sim
+    file_info:
+      mode: 0755
   - src: __ROOT__/packaging/hbdh.service
     dst: /lib/systemd/system/hbdh.service
     file_info:

@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	dataTimeout     = 5 * time.Minute
-	sweepInterval   = 5 * time.Second
-	reconcilePeriod = 15 * time.Second
-	shutdownTimeout = 10 * time.Second
+	dataTimeout          = 5 * time.Minute
+	sweepInterval        = 5 * time.Second
+	reconcilePeriod      = 15 * time.Second
+	registerSaveInterval = 5 * time.Minute
+	shutdownTimeout      = 10 * time.Second
 )
 
 // Options configures a running gateway instance.
@@ -74,7 +75,22 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
+	registerStore, registerSnapshot, registerWarnings, err := state.OpenRegisters(paths.DataDir)
+	for _, warning := range registerWarnings {
+		logger.Warn("register state recovery", "message", warning)
+	}
+	if err != nil {
+		return err
+	}
+
 	engine := gateway.New(cfg, stateStore.Slots(), dataTimeout, logger, stateStore.SetSlot)
+	if registerSnapshot != nil {
+		restored := engine.RestoreRegisters(*registerSnapshot)
+		logger.Info("register state restored",
+			"ports", restored,
+			"saved_at", registerSnapshot.SavedAt.Format(time.RFC3339),
+			"devices", len(registerSnapshot.Devices))
+	}
 	modbusManager := modbus.NewManager(ctx, engine.Registers, logger)
 	httpServer := api.New(api.Options{
 		Config:  cfgManager,
@@ -88,7 +104,7 @@ func Run(ctx context.Context, opts Options) error {
 	defer cancel()
 
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
 	go func() {
 		defer wg.Done()
 		stateStore.Run(runCtx)
@@ -100,6 +116,10 @@ func Run(ctx context.Context, opts Options) error {
 	go func() {
 		defer wg.Done()
 		runSweeper(runCtx, engine)
+	}()
+	go func() {
+		defer wg.Done()
+		runRegisterSaver(runCtx, engine, registerStore, logger)
 	}()
 
 	modbusManager.Reconcile(engine.PortNumbers())
@@ -159,6 +179,31 @@ func runSweeper(ctx context.Context, engine *gateway.Engine) {
 			return
 		case now := <-ticker.C:
 			engine.Sweep(now)
+		}
+	}
+}
+
+func runRegisterSaver(ctx context.Context, engine *gateway.Engine, store *state.RegisterStore, logger *slog.Logger) {
+	ticker := time.NewTicker(registerSaveInterval)
+	defer ticker.Stop()
+	save := func() {
+		snapshot := engine.ExportRegisters()
+		if err := store.Save(snapshot); err != nil {
+			logger.Warn("failed to persist register state", "error", err)
+			return
+		}
+		logger.Debug("register state persisted",
+			"ports", len(snapshot.Ports),
+			"devices", len(snapshot.Devices),
+			"saved_at", snapshot.SavedAt.Format(time.RFC3339))
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			save()
+			return
+		case <-ticker.C:
+			save()
 		}
 	}
 }

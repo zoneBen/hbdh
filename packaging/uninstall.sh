@@ -17,7 +17,7 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 rm -f /lib/systemd/system/hbdh.service
-rm -f /usr/local/bin/hbdh
+rm -f /usr/local/bin/hbdh /usr/local/bin/hbdh-sim
 
 if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload >/dev/null 2>&1 || true

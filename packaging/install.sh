@@ -23,6 +23,7 @@ if ! getent passwd hbdh >/dev/null 2>&1; then
 fi
 
 install -m 0755 "$SOURCE_DIR/hbdh" "$PREFIX/bin/hbdh"
+install -m 0755 "$SOURCE_DIR/hbdh-sim" "$PREFIX/bin/hbdh-sim"
 install -d -o hbdh -g hbdh -m 0750 "$APPDIR" "$APPDIR/config" "$APPDIR/logs" "$APPDIR/data"
 install -m 0644 "$SOURCE_DIR/hbdh.service" /lib/systemd/system/hbdh.service
 

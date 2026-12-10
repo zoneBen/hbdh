@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -256,4 +257,101 @@ func sliceAsArray(in []uint16) *[RegisterCount]uint16 {
 	var out [RegisterCount]uint16
 	copy(out[:], in)
 	return &out
+}
+
+func TestExportAndRestoreRegisters(t *testing.T) {
+	engine, clock := newTestEngine(t, nil)
+	engine.ApplyCounts(mapping(), Counts{Cab: 2})
+	engine.ApplyCab(mapping(), CabData{Num: 1, Temp1: ptr(21.1), Temp2: ptr(21.2), Hum: ptr(18)})
+	engine.ApplyProfile(mapping(), ProfileData{
+		IP: "192.168.12.2", Version: "M5.54", Temp: ptr(22), Hum: ptr(45), OutTemp: ptr(127),
+	})
+	engine.ApplyFswe(mapping(), FsweData{Type: 2, Num: 2, State: 1})
+	clock.Advance(time.Minute)
+
+	snapshot := engine.ExportRegisters()
+	if snapshot.Version != RegisterSnapshotVersion || !snapshot.SavedAt.Equal(clock.Now()) {
+		t.Fatalf("unexpected snapshot metadata: %+v", snapshot.SavedAt)
+	}
+	if len(snapshot.Ports) != 2 || len(snapshot.Devices) != 1 {
+		t.Fatalf("unexpected snapshot size: ports=%d devices=%d", len(snapshot.Ports), len(snapshot.Devices))
+	}
+
+	restoredEngine := New(config.Config{
+		PortOffset: 0,
+		Mappings:   []config.Mapping{{ID: 1, OneKey: "dev"}},
+	}, nil, 5*time.Minute, discardLogger(), nil)
+	restoredEngine.now = clock.Now
+	restored := restoredEngine.RestoreRegisters(snapshot)
+	if restored != 2 {
+		t.Fatalf("restored=%d want 2", restored)
+	}
+	for _, port := range []int{10101, 10102} {
+		want, _ := engine.Registers(port)
+		got, ok := restoredEngine.Registers(port)
+		if !ok {
+			t.Fatalf("restored port %d missing", port)
+		}
+		if !slices.Equal(want, got) {
+			t.Fatalf("port %d registers differ\nwant %v\ngot  %v", port, want, got)
+		}
+	}
+	view := restoredEngine.Snapshot()
+	if view[0].DeviceIP != "192.168.12.2" || view[0].Slots != 2 || len(view[0].Ports) != 2 {
+		t.Fatalf("restored view=%+v", view[0])
+	}
+
+	clock.Advance(6 * time.Minute)
+	restoredEngine.Sweep(clock.Now())
+	regs, _ := restoredEngine.Registers(10101)
+	if regs[RegHumStatus] != 2 {
+		t.Fatalf("restored stale status=%d want 2", regs[RegHumStatus])
+	}
+	regs2, _ := restoredEngine.Registers(10102)
+	if regs2[RegSmokeStatus] != 2 || regs2[RegSmokeState] != 2 {
+		t.Fatalf("restored smoke status=%d state=%d", regs2[RegSmokeStatus], regs2[RegSmokeState])
+	}
+}
+
+func TestRestoreSkipsChangedMappingsAndBadVersions(t *testing.T) {
+	engine, clock := newTestEngine(t, nil)
+	engine.ApplyCab(mapping(), CabData{Num: 1, Temp1: ptr(20)})
+	snapshot := engine.ExportRegisters()
+
+	other := New(config.Config{
+		PortOffset: 0,
+		Mappings:   []config.Mapping{{ID: 1, OneKey: "other"}},
+	}, nil, 5*time.Minute, discardLogger(), nil)
+	other.now = clock.Now
+	if got := other.RestoreRegisters(snapshot); got != 0 {
+		t.Fatalf("restored %d ports for mismatched onekey", got)
+	}
+	if ports := other.PortNumbers(); len(ports) != 0 {
+		t.Fatalf("mismatched onekey created ports: %v", ports)
+	}
+
+	snapshot.Version = 99
+	if got := other.RestoreRegisters(snapshot); got != 0 {
+		t.Fatalf("restored unsupported version: %d", got)
+	}
+}
+
+func TestRestoreRepricesPorts(t *testing.T) {
+	engine, clock := newTestEngine(t, nil)
+	engine.ApplyCab(mapping(), CabData{Num: 2, Temp1: ptr(26)})
+	snapshot := engine.ExportRegisters()
+
+	moved := New(config.Config{
+		PortOffset: 100,
+		Mappings:   []config.Mapping{{ID: 1, OneKey: "dev"}},
+	}, nil, 5*time.Minute, discardLogger(), nil)
+	moved.now = clock.Now
+	if got := moved.RestoreRegisters(snapshot); got != 2 {
+		t.Fatalf("restored=%d want 2", got)
+	}
+	regs, ok := moved.Registers(10202)
+	if !ok {
+		t.Fatalf("repriced port 10202 missing")
+	}
+	approx(t, readFloat32(sliceAsArray(regs), RegTemp1), 26)
 }

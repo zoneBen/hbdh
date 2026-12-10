@@ -19,6 +19,7 @@ if errorlevel 1 (
   echo Failed to copy hbdh.exe.
   exit /b 1
 )
+if exist "%SRC%hbdh-sim.exe" copy /Y "%SRC%hbdh-sim.exe" "%DEST%\hbdh-sim.exe" >nul
 
 sc.exe query hbdh >nul 2>&1
 if not errorlevel 1 (

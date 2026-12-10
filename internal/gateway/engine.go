@@ -568,6 +568,221 @@ func (e *Engine) Snapshot() []MappingView {
 // Timeout returns the configured data freshness timeout.
 func (e *Engine) Timeout() time.Duration { return e.timeout }
 
+// RegisterSnapshotVersion identifies the on-disk register snapshot schema.
+const RegisterSnapshotVersion = 1
+
+// RegisterSnapshot is the complete recoverable register state of the gateway.
+type RegisterSnapshot struct {
+	Version int              `json:"version"`
+	SavedAt time.Time        `json:"saved_at"`
+	Devices []DeviceSnapshot `json:"devices,omitempty"`
+	Ports   []PortSnapshot   `json:"ports,omitempty"`
+}
+
+// DeviceSnapshot preserves device-wide values such as profile fallbacks.
+type DeviceSnapshot struct {
+	ID            uint16    `json:"id"`
+	OneKey        string    `json:"onekey"`
+	Slots         int       `json:"slots"`
+	ProfileSeen   time.Time `json:"profile_seen"`
+	LastSeen      time.Time `json:"last_seen"`
+	HasHum        bool      `json:"has_hum"`
+	Hum           float32   `json:"hum"`
+	HasAvgTemp    bool      `json:"has_avg_temp"`
+	AvgTemp       float32   `json:"avg_temp"`
+	HasOutTemp    bool      `json:"has_out_temp"`
+	OutTemp       float32   `json:"out_temp"`
+	DeviceIP      string    `json:"device_ip,omitempty"`
+	DeviceVersion string    `json:"device_version,omitempty"`
+}
+
+// PortSnapshot preserves one Modbus port's registers and freshness metadata.
+type PortSnapshot struct {
+	ID        uint16    `json:"id"`
+	OneKey    string    `json:"onekey"`
+	Num       int       `json:"num"`
+	Registers []uint16  `json:"registers"`
+	CreatedAt time.Time `json:"created_at"`
+	CabLast   time.Time `json:"cab_last"`
+	CabEver   bool      `json:"cab_ever"`
+	SmokeLast time.Time `json:"smoke_last"`
+	SmokeEver bool      `json:"smoke_ever"`
+	CabHum    bool      `json:"cab_hum"`
+}
+
+// ExportRegisters returns a consistent copy of every device and port.
+func (e *Engine) ExportRegisters() RegisterSnapshot {
+	now := e.now()
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	snapshot := RegisterSnapshot{Version: RegisterSnapshotVersion, SavedAt: now}
+	snapshot.Devices = make([]DeviceSnapshot, 0, len(e.order))
+	for _, id := range e.order {
+		dev := e.devices[id]
+		if dev == nil {
+			continue
+		}
+		snapshot.Devices = append(snapshot.Devices, DeviceSnapshot{
+			ID: id, OneKey: dev.onekey, Slots: dev.slots,
+			ProfileSeen: dev.profileSeen, LastSeen: dev.lastSeen,
+			HasHum: dev.hasHum, Hum: dev.hum,
+			HasAvgTemp: dev.hasAvgTemp, AvgTemp: dev.avgTemp,
+			HasOutTemp: dev.hasOutTemp, OutTemp: dev.outTemp,
+			DeviceIP: dev.deviceIP, DeviceVersion: dev.version,
+		})
+	}
+	snapshot.Ports = make([]PortSnapshot, 0, len(e.ports))
+	for key, port := range e.ports {
+		mapping := e.mappings[key.ID]
+		registers := make([]uint16, RegisterCount)
+		copy(registers, port.regs[:])
+		snapshot.Ports = append(snapshot.Ports, PortSnapshot{
+			ID: key.ID, OneKey: mapping.OneKey, Num: key.Num,
+			Registers: registers, CreatedAt: port.createdAt,
+			CabLast: port.cabLast, CabEver: port.cabEver,
+			SmokeLast: port.smokeLast, SmokeEver: port.smokeEver,
+			CabHum: port.cabHum,
+		})
+	}
+	sort.Slice(snapshot.Ports, func(i, j int) bool {
+		if snapshot.Ports[i].ID != snapshot.Ports[j].ID {
+			return snapshot.Ports[i].ID < snapshot.Ports[j].ID
+		}
+		return snapshot.Ports[i].Num < snapshot.Ports[j].Num
+	})
+	return snapshot
+}
+
+// RestoreRegisters merges a persisted snapshot into the engine. Entries that
+// no longer match the current mapping configuration are skipped. Freshness
+// registers are recomputed from the persisted timestamps so an old snapshot
+// immediately reports stale data instead of masquerading as fresh.
+func (e *Engine) RestoreRegisters(snapshot RegisterSnapshot) int {
+	if snapshot.Version != RegisterSnapshotVersion {
+		e.log.Warn("ignoring register snapshot with unsupported version",
+			"version", snapshot.Version, "want", RegisterSnapshotVersion)
+		return 0
+	}
+	now := e.now()
+	e.mu.Lock()
+	changed := false
+	restored := 0
+	slotUpdates := make(map[string]int)
+
+	for _, ds := range snapshot.Devices {
+		dev := e.devices[ds.ID]
+		if dev == nil || dev.onekey != ds.OneKey {
+			continue
+		}
+		if !ds.ProfileSeen.IsZero() {
+			dev.profileSeen = ds.ProfileSeen
+		}
+		if !ds.LastSeen.IsZero() {
+			dev.lastSeen = ds.LastSeen
+		}
+		if ds.HasHum {
+			dev.hasHum, dev.hum = true, ds.Hum
+		}
+		if ds.HasAvgTemp {
+			dev.hasAvgTemp, dev.avgTemp = true, ds.AvgTemp
+		}
+		if ds.HasOutTemp {
+			dev.hasOutTemp, dev.outTemp = true, ds.OutTemp
+		}
+		if ds.DeviceIP != "" {
+			dev.deviceIP = ds.DeviceIP
+		}
+		if ds.DeviceVersion != "" {
+			dev.version = ds.DeviceVersion
+		}
+		if ds.Slots > dev.slots {
+			dev.slots = ds.Slots
+			if dev.slots > config.MaxNum {
+				dev.slots = config.MaxNum
+			}
+			e.slots[dev.onekey] = dev.slots
+			slotUpdates[dev.onekey] = dev.slots
+		}
+	}
+
+	for _, ps := range snapshot.Ports {
+		mapping, ok := e.mappings[ps.ID]
+		if !ok || mapping.OneKey != ps.OneKey {
+			continue
+		}
+		if ps.Num < 0 || ps.Num > config.MaxNum || len(ps.Registers) != RegisterCount {
+			e.log.Warn("skipping malformed register snapshot entry", "id", ps.ID, "num", ps.Num)
+			continue
+		}
+		dev := e.devices[ps.ID]
+		if dev == nil {
+			continue
+		}
+		key := portKey{ID: ps.ID, Num: ps.Num}
+		port, existed := e.ports[key]
+		if !existed {
+			port = e.ensurePortLocked(ps.ID, ps.Num)
+			changed = true
+		}
+		copy(port.regs[:], ps.Registers)
+		port.createdAt = ps.CreatedAt
+		if port.createdAt.IsZero() {
+			port.createdAt = now
+		}
+		port.cabLast, port.cabEver = ps.CabLast, ps.CabEver
+		port.smokeLast, port.smokeEver = ps.SmokeLast, ps.SmokeEver
+		port.cabHum = ps.CabHum
+
+		switch {
+		case port.cabEver:
+			if now.Sub(port.cabLast) > e.timeout {
+				port.regs[RegHumStatus] = 2
+			} else {
+				port.regs[RegHumStatus] = 1
+			}
+		case now.Sub(port.createdAt) > e.timeout:
+			port.regs[RegHumStatus] = 2
+		default:
+			port.regs[RegHumStatus] = 0
+		}
+		switch {
+		case port.smokeEver:
+			if now.Sub(port.smokeLast) > e.timeout {
+				port.regs[RegSmokeStatus] = 2
+			} else {
+				port.regs[RegSmokeStatus] = 1
+			}
+		case now.Sub(port.createdAt) > e.timeout:
+			port.regs[RegSmokeStatus] = 2
+		default:
+			port.regs[RegSmokeStatus] = 0
+		}
+
+		if ps.Num > dev.slots {
+			dev.slots = ps.Num
+			e.slots[dev.onekey] = dev.slots
+			slotUpdates[dev.onekey] = dev.slots
+		}
+		restored++
+	}
+
+	for _, id := range e.order {
+		if e.ensureUpToLocked(id, e.devices[id].slots) {
+			changed = true
+		}
+	}
+	e.rebuildIndexLocked()
+	e.mu.Unlock()
+
+	if changed {
+		e.signal()
+	}
+	for onekey, slot := range slotUpdates {
+		e.saveSlot(onekey, slot)
+	}
+	return restored
+}
+
 func (e *Engine) ensurePortLocked(id uint16, num int) *portState {
 	key := portKey{ID: id, Num: num}
 	if p, ok := e.ports[key]; ok {
