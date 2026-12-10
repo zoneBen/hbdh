@@ -1,0 +1,310 @@
+===== 2026-12-01 15:18:21.980 | 192.168.12.2:47396 =====
+POST /registChest HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: close
+Content-Length: 212
+Content-Type: application/json
+
+{
+	"onekey":	"26100206",
+	"other":	"JL",
+	"code":	"33333333",
+	"aircount":	0,
+	"mpdcount":	0,
+	"cabcount":	5,
+	"upscount":	0,
+	"firecount":	0,
+	"smokecount":	5,
+	"watercount":	0,
+	"eleccount":	0,
+	"thccount":	0
+}
+
+===== 2026-12-01 15:18:26.051 | 192.168.12.2:47397 =====
+POST /resetModule HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: close
+Content-Length: 175
+Content-Type: application/json
+
+{
+	"onekey":	"26100206",
+	"aircount":	0,
+	"mpdcount":	0,
+	"cabcount":	5,
+	"upscount":	0,
+	"firecount":	0,
+	"smokecount":	5,
+	"watercount":	0,
+	"eleccount":	0,
+	"thccount":	0
+}
+
+
+设备端模块配置重置，会发送新的配置信息（设备配置改动后请求）
+接口名：
+
+resetModule
+请求方式：
+
+POST application/json;
+参数：
+
+参数名	必选	类型	说明
+onekey	是	string	设备编号
+aircount	否	int	空调数量
+mpdcount	否	int	配电数量
+cabcount	否	int	机柜数量
+upscount	否	int	UPS数量
+firecount	否	int	消防模块数量
+smokecount	否	int	烟感模块数量
+watercount	否	int	漏水检测数量
+eleccount	否	int	市电检测数量
+thccount	否	int	温湿度数量
+
+
+===== 2026-12-01 15:18:27.121 | 192.168.12.2:47398 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: close
+Content-Length: 154
+Content-Type: application/json
+
+{"profile":{
+	"onekey":	"26100206",
+	"ip":	"192.168.12.2",
+	"version":	"M5.54.250031",
+	"lon":	"0",
+	"lat":	"0",
+	"temp":	21,
+	"hum":	18,
+	"otemp":	127
+}}
+
+字段说明
+{
+    "profile":{        //概况
+        "onekey":"abcd",
+        "temp":35,                 //平均温度、柜内温度
+        "hum":45,                  //湿度
+        "otemp":35,                //柜外温度/房间温度（127缺省）
+        "ip":"192.168.12.2",       //ip
+        "version":"1.4.0",         //版本，-1缺省缺省）
+        "lon":"118.648939",       //经度（该字段已取消）
+        "lat":"32.043305",       //纬度（该字段已取消）
+    }
+}
+
+
+===== 2026-12-01 15:18:30.997 | 192.168.12.2:47399 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: Keep-Alive
+Content-Length: 125
+Content-Type: application/json
+
+{"cab":[{
+	"onekey":	"26100206",
+	"num":	1,
+	"temp1":	"21.1",
+	"temp2":	"21.2",
+	"hum":	18,
+	"locks":	"10",
+	"door":	"10"
+}]}
+
+{
+    "cab":[
+        {
+            "onekey":"abcd",
+            "num":1,                //编号
+            "temp1":25,             //温度1(热通道)
+            "temp2":25,             //温度2(冷通道)
+            "hum":20,               //湿度
+            "door":"00",                //柜门状态（两位数，前一位是前门，后一位是后门， 0:关，1:开，如"10":前门开 后门关）
+            "locks":"11",                //电子锁 规则同柜门状态一致，-1缺省
+        }
+    ]
+}
+
+===== 2026-12-01 15:18:32.145 | 192.168.12.2:47399 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: Keep-Alive
+Content-Length: 125
+Content-Type: application/json
+
+{"cab":[{
+	"onekey":	"26100206",
+	"num":	2,
+	"temp1":	"21.5",
+	"temp2":	"21.7",
+	"hum":	18,
+	"locks":	"00",
+	"door":	"00"
+}]}
+
+===== 2026-12-01 15:18:33.282 | 192.168.12.2:47399 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: Keep-Alive
+Content-Length: 125
+Content-Type: application/json
+
+{"cab":[{
+	"onekey":	"26100206",
+	"num":	3,
+	"temp1":	"22.2",
+	"temp2":	"21.6",
+	"hum":	18,
+	"locks":	"00",
+	"door":	"00"
+}]}
+
+===== 2026-12-01 15:18:34.429 | 192.168.12.2:47399 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: Keep-Alive
+Content-Length: 125
+Content-Type: application/json
+
+{"cab":[{
+	"onekey":	"26100206",
+	"num":	4,
+	"temp1":	"22.3",
+	"temp2":	"21.7",
+	"hum":	18,
+	"locks":	"00",
+	"door":	"00"
+}]}
+
+===== 2026-12-01 15:18:35.568 | 192.168.12.2:47399 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: close
+Content-Length: 125
+Content-Type: application/json
+
+{"cab":[{
+	"onekey":	"26100206",
+	"num":	5,
+	"temp1":	"19.5",
+	"temp2":	"20.0",
+	"hum":	33,
+	"locks":	"20",
+	"door":	"11"
+}]}
+
+===== 2026-12-01 15:18:39.745 | 192.168.12.2:47400 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: Keep-Alive
+Content-Length: 115
+Content-Type: application/json
+
+{"fswe":[{
+	"onekey":	"26100206",
+	"type":	2,
+	"num":	1,
+	"state":	0,
+	"remark":	"-",
+	"value":	-1,
+	"rele":	-1
+}]}
+
+{
+    "fswe":[        //消防烟感漏水市电
+        {
+             "onekey":"abcd",
+            "type":1,        //1.消防，2.烟感，3.漏水，4.市电
+            "num":1,        
+            "state":0,       //状态，0：正常，1：异常
+            "value":0.1,      //数值，-1缺省
+            "rele":-1,        //所在机柜编号，-1缺省
+             "remark":"机柜2"
+         }
+    ]
+}
+
+===== 2026-12-01 15:18:40.299 | 192.168.12.2:47400 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: Keep-Alive
+Content-Length: 115
+Content-Type: application/json
+
+{"fswe":[{
+	"onekey":	"26100206",
+	"type":	2,
+	"num":	2,
+	"state":	0,
+	"remark":	"-",
+	"value":	-1,
+	"rele":	-1
+}]}
+
+===== 2026-12-01 15:18:40.847 | 192.168.12.2:47400 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: Keep-Alive
+Content-Length: 115
+Content-Type: application/json
+
+{"fswe":[{
+	"onekey":	"26100206",
+	"type":	2,
+	"num":	3,
+	"state":	0,
+	"remark":	"-",
+	"value":	-1,
+	"rele":	-1
+}]}
+
+===== 2026-12-01 15:18:41.396 | 192.168.12.2:47400 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: Keep-Alive
+Content-Length: 115
+Content-Type: application/json
+
+{"fswe":[{
+	"onekey":	"26100206",
+	"type":	2,
+	"num":	4,
+	"state":	0,
+	"remark":	"-",
+	"value":	-1,
+	"rele":	-1
+}]}
+
+===== 2026-12-01 15:18:41.944 | 192.168.12.2:47400 =====
+POST /uploadInfo HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: close
+Content-Length: 115
+Content-Type: application/json
+
+{"fswe":[{
+	"onekey":	"26100206",
+	"type":	2,
+	"num":	5,
+	"state":	0,
+	"remark":	"-",
+	"value":	-1,
+	"rele":	-1
+}]}
+
+===== 2026-12-01 15:20:30.396 | 192.168.12.2:47401 =====
+POST /warnInfoClear HTTP/1.1
+Host: 192.168.12.250:8600
+Connection: close
+Content-Length: 90
+Content-Type: application/json
+
+{
+	"onekey":	"26100206",
+	"num":	5,
+	"type":	1,
+	"eventid":	"26100206-01050001794796141"
+}
+

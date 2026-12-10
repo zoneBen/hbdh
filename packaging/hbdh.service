@@ -1,0 +1,23 @@
+[Unit]
+Description=HBDH Modbus Gateway
+Documentation=https://github.com/zoneBen/hbdh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hbdh
+Group=hbdh
+ExecStart=/usr/local/bin/hbdh --home /opt/apps/hbdh --log-level info
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/apps/hbdh
+
+[Install]
+WantedBy=multi-user.target

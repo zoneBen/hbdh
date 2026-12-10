@@ -1,0 +1,8 @@
+使用github的action构建。默认规则当tag v* 的时候自动触发。也可以手动触发。
+打包规范及要求
+1. 所有的 默认运行、日志、配置目录需要设置为/opt/apps/【软件名】/下面 ，需要后台运行的程序需要完善service文件并默认开机自启动。
+2. 需要构建 arm64、armv7、x86的 ubuntu18+含以上版本适配的 deb 包 。
+3. 需要构建 arm64、x86的 centos7+含以上版本适配的 rpm 包 。
+4. 需要构建 arm64、x86 通用格式包 tar.gz 需要内部含安装(install.sh)以及卸载(uninstall.sh)脚本 。
+5. 需要构建 x86的 windows10+含以上版本适配的 exe 包 。
+

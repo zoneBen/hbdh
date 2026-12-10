@@ -1,0 +1,35 @@
+# Template rendered by scripts/package.sh (placeholders __ARCH__, __VERSION__,
+# __BINARY__, __ROOT__ are replaced before nfpm runs).
+name: hbdh
+arch: __ARCH__
+platform: linux
+version: __VERSION__
+release: "1"
+section: utils
+priority: optional
+maintainer: zoneBen <zh-lei@foxmail.com>
+vendor: HBDH
+homepage: https://github.com/zoneBen/hbdh
+license: Proprietary
+description: |
+  HBDH Modbus gateway for cabinet temperature, humidity and smoke data.
+  It receives device JSON uploads over HTTP and exposes standard Modbus TCP
+  holding registers on per-cabinet ports.
+contents:
+  - src: __BINARY__
+    dst: /usr/local/bin/hbdh
+    file_info:
+      mode: 0755
+  - src: __ROOT__/packaging/hbdh.service
+    dst: /lib/systemd/system/hbdh.service
+    file_info:
+      mode: 0644
+  - src: __ROOT__/README.md
+    dst: /usr/share/doc/hbdh/README.md
+    file_info:
+      mode: 0644
+scripts:
+  preinstall: __ROOT__/packaging/scripts/preinstall.sh
+  postinstall: __ROOT__/packaging/scripts/postinstall.sh
+  preremove: __ROOT__/packaging/scripts/preremove.sh
+  postremove: __ROOT__/packaging/scripts/postremove.sh
