@@ -321,9 +321,16 @@ func (r *runner) post(ctx context.Context, path string, payload any) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("%s: unexpected status %s", path, response.Status)
+	}
+	var reply struct {
+		Success *bool  `json:"success"`
+		Msg     string `json:"msg"`
+	}
+	if json.Unmarshal(body, &reply) == nil && reply.Success != nil && !*reply.Success {
+		return fmt.Errorf("%s: %s", path, reply.Msg)
 	}
 	return nil
 }

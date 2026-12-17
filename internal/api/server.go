@@ -20,6 +20,7 @@ import (
 	"github.com/zoneBen/hbdh/internal/config"
 	"github.com/zoneBen/hbdh/internal/gateway"
 	"github.com/zoneBen/hbdh/internal/modbus"
+	"github.com/zoneBen/hbdh/internal/platform"
 )
 
 //go:embed assets/*
@@ -119,7 +120,7 @@ func New(opts Options) *Server {
 
 // Start binds the configured port and begins serving.
 func (s *Server) Start(ctx context.Context, port int) error {
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	ln, err := platform.ListenTCP(ctx, port)
 	if err != nil {
 		return fmt.Errorf("listen on port %d: %w", port, err)
 	}
@@ -142,7 +143,7 @@ func (s *Server) Start(ctx context.Context, port int) error {
 
 // OpenListener pre-binds a port for an atomic configuration change.
 func OpenListener(port int) (net.Listener, error) {
-	return net.Listen("tcp", fmt.Sprintf(":%d", port))
+	return platform.ListenTCP(context.Background(), port)
 }
 
 // Rebind atomically moves HTTP service to an already-bound listener.

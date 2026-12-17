@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -12,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/zoneBen/hbdh/internal/platform"
 )
 
 // Getter returns a copy of the holding registers for a port.
@@ -53,7 +54,7 @@ func (r *runner) run() {
 		if r.ctx.Err() != nil {
 			return
 		}
-		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", r.port))
+		ln, err := platform.ListenTCP(r.ctx, r.port)
 		if err != nil {
 			r.setStatus(false, err.Error())
 			if !warned {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestRunOnceSendsCompleteRound(t *testing.T) {
 		mu.Lock()
 		captured = append(captured, capturedRequest{path: r.URL.Path, body: body})
 		mu.Unlock()
-		_, _ = w.Write([]byte(`{"code":0}`))
+		_, _ = w.Write([]byte(`{"success":true,"msg":"ok"}`))
 	}))
 	defer server.Close()
 
@@ -95,6 +96,19 @@ func TestRunOnceSendsCompleteRound(t *testing.T) {
 	}
 }
 
+func TestRunOnceRejectsBusinessFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"success":false,"msg":"设备编号未激活"}`))
+	}))
+	defer server.Close()
+	err := RunOnce(context.Background(), Config{
+		BaseURL: server.URL, Cabinets: 1, Logger: discardLogger(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "设备编号未激活") {
+		t.Fatalf("expected business failure, got %v", err)
+	}
+}
+
 func TestRunOncePropagatesHTTPError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -138,7 +152,7 @@ func TestRunStopsOnContextCancel(t *testing.T) {
 	var once sync.Once
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		once.Do(func() { close(first) })
-		_, _ = w.Write([]byte(`{"code":0}`))
+		_, _ = w.Write([]byte(`{"success":true,"msg":"ok"}`))
 	}))
 	defer server.Close()
 

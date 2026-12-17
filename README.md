@@ -54,11 +54,32 @@ port = 10000 + port_offset + id × 100 + num
 
 ## 设备接口
 
-所有接口均为 `POST application/json`，成功统一返回：
+所有设备接口均为 `POST application/json`，HTTP 状态码统一返回 200，业务结果通过 JSON 中的 `success` 与 `msg` 表示：
 
 ```json
-{"code": 0, "msg": "ok"}
+{"success": true, "msg": "初始化成功"}
 ```
+
+失败示例：
+
+```json
+{"success": false, "msg": "参数不符合规范"}
+{"success": false, "msg": "设备编号未激活"}
+```
+
+返回消息约定：
+
+| 场景 | success | msg |
+| ---- | ------- | --- |
+| `/registChest`、`/resetModule` 成功 | true | `初始化成功` |
+| `/uploadInfo` 成功 | true | `上传成功` |
+| `/warnInfoClear` 成功 | true | `清除成功` |
+| JSON 解析失败、缺少 onekey、缺少数据段、num 超出 0-99、数量为负 | false | `参数不符合规范` |
+| onekey 不在映射列表中 | false | `设备编号未激活` |
+| 来源 IP 不在允许范围 | false | `来源IP未授权` |
+| 注册/重置写入失败 | false | `初始化失败` |
+
+一个请求中只要存在未激活或来源不符合的 onekey，整个请求都会被拒绝，不会产生部分写入。
 
 ### /uploadInfo
 
@@ -313,6 +334,7 @@ hbdh --home <目录> --log-level <debug|info|warn|error> --version
 - 设备与服务位于不同网段时，为映射填写来源 IP/CIDR
 - 仅建议在受控内网使用；管理页面为 HTTP，不提供 TLS，请勿直接暴露到公网
 - 修改服务端口或映射前，确认新端口未被其它程序占用
+- Windows 下监听端口使用独占绑定；若日志出现 `bind: Only one usage of each socket address`，说明端口已被其它程序（例如 Modbus 调试工具）占用。请先关闭占用程序或调整监听端口，否则设备连接可能被其它进程接管而收不到 HTTP 回复
 - 日志级别默认 `info`，排查设备报文时可临时改为 `debug`
 
 ## 目录结构

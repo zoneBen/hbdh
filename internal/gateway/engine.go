@@ -429,8 +429,9 @@ func (e *Engine) ApplyFswe(m config.Mapping, data FsweData) {
 	e.saveSlot(slotOneKey, slotValue)
 }
 
-// ApplyCounts pre-opens the ports implied by a module inventory packet.
-func (e *Engine) ApplyCounts(m config.Mapping, c Counts) {
+// ApplyCounts pre-opens the ports implied by a module inventory packet. It
+// reports false when the mapping is no longer active.
+func (e *Engine) ApplyCounts(m config.Mapping, c Counts) bool {
 	slot := maxInt(c.Cab, c.Smoke, c.THC)
 	if slot > config.MaxNum {
 		slot = config.MaxNum
@@ -440,7 +441,7 @@ func (e *Engine) ApplyCounts(m config.Mapping, c Counts) {
 	dev := e.devices[m.ID]
 	if dev == nil || dev.onekey != m.OneKey {
 		e.mu.Unlock()
-		return
+		return false
 	}
 	dev.lastSeen = now
 	slotOneKey, slotValue := "", 0
@@ -459,6 +460,7 @@ func (e *Engine) ApplyCounts(m config.Mapping, c Counts) {
 		e.signal()
 	}
 	e.saveSlot(slotOneKey, slotValue)
+	return true
 }
 
 // Sweep marks data-freshness registers stale when no packet has arrived within

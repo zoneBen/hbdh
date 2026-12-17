@@ -131,12 +131,7 @@ func TestIngestUploadFlow(t *testing.T) {
 			"locks":  "00",
 		}},
 	}
-	resp := stack.request(t, http.MethodPost, "/uploadInfo", upload, nil)
-	var body map[string]any
-	readJSON(t, resp, &body)
-	if resp.StatusCode != http.StatusOK || body["code"].(float64) != 0 {
-		t.Fatalf("upload failed: %d %+v", resp.StatusCode, body)
-	}
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo", upload, nil), true, deviceMsgUploadOK)
 
 	regs, ok := stack.engine.Registers(10102)
 	if !ok {
@@ -159,11 +154,7 @@ func TestIngestUploadFlow(t *testing.T) {
 		"onekey": "26100206", "ip": "192.168.12.2", "version": "M5.54",
 		"temp": 22, "hum": 45, "otemp": 30,
 	}}
-	resp = stack.request(t, http.MethodPost, "/uploadInfo", profile, nil)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("profile status=%d", resp.StatusCode)
-	}
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo", profile, nil), true, deviceMsgUploadOK)
 	regs, _ = stack.engine.Registers(10102)
 	if got := floatAt(regs, 106); got != 22 {
 		t.Fatalf("avg temp=%v", got)
@@ -178,8 +169,7 @@ func TestIngestUploadFlow(t *testing.T) {
 	smoke := map[string]any{"fswe": []map[string]any{{
 		"onekey": "26100206", "type": 2, "num": 2, "state": 1, "value": -1, "rele": -1,
 	}}}
-	resp = stack.request(t, http.MethodPost, "/uploadInfo", smoke, nil)
-	resp.Body.Close()
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo", smoke, nil), true, deviceMsgUploadOK)
 	regs, _ = stack.engine.Registers(10102)
 	if regs[1] != 1 || regs[3] != 2 {
 		t.Fatalf("smoke status=%d state=%d", regs[1], regs[3])
@@ -189,11 +179,7 @@ func TestIngestUploadFlow(t *testing.T) {
 func TestIngestSourceRestriction(t *testing.T) {
 	stack := newTestStack(t, []config.Mapping{{ID: 1, OneKey: "dev", SourceIP: "10.0.0.5"}}, 8600)
 	payload := map[string]any{"cab": []map[string]any{{"onekey": "dev", "num": 1, "temp1": 21}}}
-	resp := stack.request(t, http.MethodPost, "/uploadInfo", payload, nil)
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("status=%d want 403", resp.StatusCode)
-	}
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo", payload, nil), false, deviceMsgSourceDenied)
 	if ports := stack.engine.PortNumbers(); len(ports) != 0 {
 		t.Fatalf("unauthorised packet changed registers: %v", ports)
 	}
@@ -201,29 +187,21 @@ func TestIngestSourceRestriction(t *testing.T) {
 
 func TestIngestUnknownOneKeyAndMalformed(t *testing.T) {
 	stack := newTestStack(t, nil, 8600)
-	resp := stack.request(t, http.MethodPost, "/uploadInfo",
-		map[string]any{"cab": []map[string]any{{"onekey": "nobody", "num": 1}}}, nil)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("unknown onekey status=%d", resp.StatusCode)
-	}
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo",
+		map[string]any{"cab": []map[string]any{{"onekey": "nobody", "num": 1}}}, nil), false, deviceMsgInactive)
 
 	req, _ := http.NewRequest(http.MethodPost, stack.http.URL+"/uploadInfo", strings.NewReader("{broken"))
 	resp, err := stack.client.Do(req)
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("malformed status=%d", resp.StatusCode)
-	}
+	assertDeviceReply(t, resp, false, deviceMsgBadParams)
 }
 
 func TestIngestCountsPreopensPorts(t *testing.T) {
 	stack := newTestStack(t, []config.Mapping{{ID: 1, OneKey: "dev"}}, 8600)
 	payload := map[string]any{"onekey": "dev", "cabcount": 5, "smokecount": 5, "thccount": 5}
-	resp := stack.request(t, http.MethodPost, "/registChest", payload, nil)
-	resp.Body.Close()
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/registChest", payload, nil), true, deviceMsgInitOK)
 	ports := stack.engine.PortNumbers()
 	if len(ports) != 5 || ports[0] != 10101 || ports[4] != 10105 {
 		t.Fatalf("ports=%v", ports)
@@ -356,17 +334,65 @@ func TestEmbeddedUIAndHealth(t *testing.T) {
 	}
 }
 
-func TestDeviceErrorBody(t *testing.T) {
-	stack := newTestStack(t, nil, 8600)
-	resp := stack.request(t, http.MethodPost, "/uploadInfo", map[string]any{"cab": []any{}}, nil)
-	var body map[string]any
-	readJSON(t, resp, &body)
-	if body["code"].(float64) != 0 {
-		t.Fatalf("empty packet should be accepted: %+v", body)
+func assertDeviceReply(t *testing.T, resp *http.Response, wantSuccess bool, wantMsg string) {
+	t.Helper()
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("device endpoint status=%d want 200", resp.StatusCode)
 	}
 	if contentType := resp.Header.Get("Content-Type"); !strings.Contains(contentType, "application/json") {
 		t.Fatalf("content type %q", contentType)
 	}
+	var reply deviceReply
+	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
+		t.Fatalf("decode device reply: %v", err)
+	}
+	if reply.Success != wantSuccess || reply.Msg != wantMsg {
+		t.Fatalf("reply=%+v want success=%v msg=%q", reply, wantSuccess, wantMsg)
+	}
+}
+
+func TestDeviceReplyFormat(t *testing.T) {
+	stack := newTestStack(t, []config.Mapping{{ID: 1, OneKey: "dev"}}, 8600)
+
+	// /registChest and /resetModule
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/registChest",
+		map[string]any{"onekey": "dev", "cabcount": 2, "smokecount": 2}, nil), true, deviceMsgInitOK)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/resetModule",
+		map[string]any{"onekey": "dev", "cabcount": 2}, nil), true, deviceMsgInitOK)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/registChest",
+		map[string]any{"onekey": "unknown", "cabcount": 2}, nil), false, deviceMsgInactive)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/registChest",
+		map[string]any{"cabcount": 2}, nil), false, deviceMsgBadParams)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/resetModule",
+		map[string]any{"onekey": "dev", "cabcount": -1}, nil), false, deviceMsgBadParams)
+
+	// /uploadInfo
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo",
+		map[string]any{}, nil), false, deviceMsgBadParams)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo",
+		map[string]any{"cab": []map[string]any{{"num": 1}}}, nil), false, deviceMsgBadParams)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo",
+		map[string]any{"cab": []map[string]any{{"onekey": "dev", "num": 100}}}, nil), false, deviceMsgBadParams)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/uploadInfo",
+		map[string]any{"cab": []map[string]any{{"onekey": "dev", "num": 1}, {"onekey": "ghost", "num": 2}}}, nil),
+		false, deviceMsgInactive)
+	if ports := stack.engine.PortNumbers(); len(ports) != 2 || ports[1] != 10102 {
+		// Ports 10101/10102 were already created by the successful inventory above.
+		t.Fatalf("unexpected ports after mixed packet: %v", ports)
+	}
+	regs, _ := stack.engine.Registers(10101)
+	if regs[0] != 0 {
+		t.Fatalf("mixed packet partially applied: %v", regs[0])
+	}
+
+	// /warnInfoClear
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/warnInfoClear",
+		map[string]any{"onekey": "dev", "num": 1, "type": 1, "eventid": "e1"}, nil), true, deviceMsgClearOK)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/warnInfoClear",
+		map[string]any{"onekey": "ghost", "num": 1}, nil), false, deviceMsgInactive)
+	assertDeviceReply(t, stack.request(t, http.MethodPost, "/warnInfoClear",
+		map[string]any{"num": 1}, nil), false, deviceMsgBadParams)
 }
 
 func TestListenPortChangeRebind(t *testing.T) {
